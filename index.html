@@ -1524,6 +1524,21 @@
   .order-action-row.final-row .order-action{font-size:10px!important;padding:8px 7px!important}
 }
 .order-pdf-preview .quote-preview-card{width:min(1200px,100%);height:calc(100dvh - 36px);min-height:0}.order-pdf-preview .quote-preview-head{flex:0 0 auto}.order-pdf-pages{flex:1 1 0;min-width:0;min-height:0;width:100%;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding:12px;background:#e9e5e3}.order-pdf-page{display:block;width:100%;max-width:100%;height:auto;margin:0 0 12px;background:white;box-shadow:0 2px 8px #0002}.order-pdf-page:last-child{margin-bottom:0}.order-pdf-status{padding:20px;text-align:center;color:var(--ink-soft);font-size:13px}@media(max-width:560px){.order-pdf-preview .quote-preview-card{height:calc(100dvh - 16px)}}
+
+.conversion-headline{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:16px 0}
+.conversion-headline>div{display:flex;flex-direction:column;gap:5px}
+.conversion-headline strong{font-size:30px;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
+.conversion-headline span{font-size:11px;color:var(--ink-soft)}
+.conversion-details summary{display:flex;justify-content:space-between;align-items:center;padding:12px 0;cursor:pointer;font-size:12px;font-weight:700;color:var(--accent);list-style:none}
+.conversion-details summary::-webkit-details-marker{display:none}
+.conversion-details[open] summary>span{transform:rotate(180deg)}
+.conversion-row,.conversion-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(68px,auto) 48px;align-items:center;gap:10px;padding:10px 0}
+.conversion-row{border-bottom:1px solid var(--line);font-size:12px}
+.conversion-row b{text-align:right;font-variant-numeric:tabular-nums}
+.conversion-row small{color:var(--ink-soft);opacity:.7;text-align:right;font-size:10px;font-weight:400;font-variant-numeric:tabular-nums}
+.conversion-columns{font-size:10px;color:var(--ink-soft);margin-top:12px}
+.conversion-columns>span:not(:first-child){text-align:right}
+
 </style>
 </head>
 <body>
@@ -2146,29 +2161,61 @@ function cakeOrderConversion(orders, year, month, scope) {
   const ended = order => ['deleted', 'cancelled', 'done'].includes(order.status) ||
     !!order.portalTerminatedAt || (!paid(order) && !!order.portalExpires &&
     new Date(order.portalExpires).getTime() < Date.now());
-  const depositPaid = cohort.filter(paid).length;
+  const successful = cohort.filter(paid);
+  const failed = cohort.filter(order => !paid(order) && ended(order));
+  const pendingOrders = cohort.filter(order => !paid(order) && !ended(order));
+  const reachedQuote = order => paid(order) || order.quoteSentAt || order.portalToken ||
+    ['quoted','awaiting_payment','confirmed','delivered','done'].includes(order.status);
+  const value = orders => orders.reduce((sum, order) => sum + Math.max(0, Number(order.price) || 0), 0);
+  const failedQuoted = failed.filter(reachedQuote);
+  const quotedSuccessful = successful.filter(reachedQuote);
+  const depositPaid = successful.length;
   const unpaidEnded = cohort.filter(order => !paid(order) && ended(order)).length;
   const quoted = cohort.filter(order => paid(order) || order.quoteSentAt ||
     order.portalToken || ['quoted','awaiting_payment','confirmed','delivered','done'].includes(order.status)).length;
   return {total:cohort.length, quoted, depositPaid, unpaidEnded,
-    pending:cohort.length - depositPaid - unpaidEnded};
+    pending:pendingOrders.length, successfulValue:value(successful),
+    failedValue:value(failed), failedQuotedValue:value(failedQuoted),
+    failedQuoted:failedQuoted.length, pendingValue:value(pendingOrders),
+    quoteDecisions:failedQuoted.length + quotedSuccessful.length};
 }
 function cakeOrderConversionHTML(year, month) {
   const counts = cakeOrderConversion(ORDERS, year, month, statsScope);
-  const percent = value => counts.total ? Math.round(value / counts.total * 100) + '%' : '—';
-  const outcomes = counts.depositPaid + counts.unpaidEnded;
-  return `<section class="report-card">
+  const percent = (value, total) => total ? Math.round(value / total * 100) + '%' : '—';
+  const pipelineValue = counts.successfulValue + counts.failedValue + counts.pendingValue;
+  const row = (label, amount, share = '') =>
+    `<div class="conversion-row"><span>${label}</span><b>${amount}</b><small>${share}</small></div>`;
+  const quoteLoss = counts.quoteDecisions
+    ? `${percent(counts.failedQuoted, counts.quoteDecisions)} of resolved quotes ended without a deposit.`
+    : 'No resolved quotes yet.';
+  return `<section class="report-card conversion-card">
     <div class="report-kicker">Orders received in this period</div>
     <h2>Order conversion</h2>
-    <div class="report-list">
-      <div class="report-row"><span>1 · Orders received</span><b>${counts.total}</b></div>
-      <div class="report-row"><span>2 · Reached quote stage</span><b>${counts.quoted} · ${percent(counts.quoted)}</b></div>
-      <div class="report-row"><span>3 · Deposit paid</span><b>${counts.depositPaid} · ${percent(counts.depositPaid)}</b></div>
-      <div class="report-row"><span>Ended without a deposit</span><b>${counts.unpaidEnded} · ${percent(counts.unpaidEnded)}</b></div>
-      <div class="report-row"><span>Still pending</span><b>${counts.pending} · ${percent(counts.pending)}</b></div>
-      <div class="report-row"><span>Deposit paid / resolved orders</span><b>${outcomes ? Math.round(counts.depositPaid / outcomes * 100) + '%' : '—'}</b></div>
+    <div class="conversion-headline">
+      <div><strong>${counts.total}</strong><span>Orders received</span></div>
+      <div><strong>${counts.depositPaid}</strong><span>Successful · deposit paid</span></div>
     </div>
-    <p class="report-note">Grouped by order received date. Any recorded payment counts as a deposit. Archived, cancelled, completed or expired unpaid orders count as ended without a deposit. Quote stage includes saved customer links. Historical results use the payment and progress currently stored on each order.</p>
+    <details class="conversion-details">
+      <summary>View conversion analysis <span aria-hidden="true">⌄</span></summary>
+      <p class="report-note">${counts.unpaidEnded
+        ? `${counts.unpaidEnded} orders ended without a deposit, representing ${money(counts.failedValue)} in recorded order value.`
+        : 'No orders have ended without a deposit in this period.'}
+        ${counts.pending ? `${counts.pending} orders are still pending (${money(counts.pendingValue)}).` : ''}</p>
+      <div class="conversion-columns"><span>Outcome</span><span>Orders</span><span>Share</span></div>
+      ${row('Deposit paid', counts.depositPaid, percent(counts.depositPaid, counts.total))}
+      ${row('Ended unpaid', counts.unpaidEnded, percent(counts.unpaidEnded, counts.total))}
+      ${row('Still pending', counts.pending, percent(counts.pending, counts.total))}
+      <div class="conversion-columns"><span>Recorded order value</span><span>Amount</span><span>Share</span></div>
+      ${row('Successful orders', money(counts.successfulValue), percent(counts.successfulValue, pipelineValue))}
+      ${row('Ended unpaid', money(counts.failedValue), percent(counts.failedValue, pipelineValue))}
+      ${row('Still pending', money(counts.pendingValue), percent(counts.pendingValue, pipelineValue))}
+      <h3>Where orders drop off</h3>
+      <p class="report-note">${quoteLoss}</p>
+      ${row('Ended after quote', counts.failedQuoted, percent(counts.failedQuoted, counts.quoteDecisions))}
+      ${row('Value of unpaid quotes', money(counts.failedQuotedValue))}
+      ${row('Average unpaid order', counts.unpaidEnded ? money(counts.failedValue / counts.unpaidEnded) : '—')}
+      <p class="report-note">Grouped by order received date. Values use saved prices, which may be estimates. Quote-stage evidence includes saved customer links. Historical results reflect the payment and progress currently stored.</p>
+    </details>
   </section>`;
 }
 
@@ -2234,7 +2281,7 @@ function renderStats(){
     <div class="report-list"><div class="report-row"><span><b>Top flavours</b></span><b>Orders</b></div>${compactList(distributions.flavour,active.length)}</div>
     <p class="report-info-note"><span class="ri-icon">${icoInfo}</span>Counts show number of orders</p></section>`;
   const cakeHtml=`<div class="stats-period"><button class="calnav" onclick="statsShift(-1)">‹</button><div class="mo">${label}</div><button class="calnav" onclick="statsShift(1)">›</button></div>
-    <div class="stats-report">${active.length?'':'<p class="report-note" style="margin:-3px 0 2px">There are no active orders with a pick-up date in this period.</p>'}${cakeOrderConversionHTML(year,month)}${overviewHtml}${keyNumbersHtml}<div class="report-columns">${operationsHtml}${customerChoicesHtml}</div><p class="report-note">Cake statistics use the pick-up date. Cancelled orders are counted separately and excluded from revenue and customer preferences.</p></div>`;
+    <div class="stats-report">${active.length?'':'<p class="report-note" style="margin:-3px 0 2px">There are no active orders with a pick-up date in this period.</p>'}${overviewHtml}${cakeOrderConversionHTML(year,month)}${keyNumbersHtml}<div class="report-columns">${operationsHtml}${customerChoicesHtml}</div><p class="report-note">Cake statistics use the pick-up date. Cancelled orders are counted separately and excluded from revenue and customer preferences.</p></div>`;
   const title=statsTab==='web'?'Web Stats':'Cake Stats',control=statsTab==='web'?`${analyticsDays} days`:(statsScope==='month'?'Monthly':'Yearly'),action=statsTab==='web'?'cycleAnalyticsDays()':'cycleStatsScope()';
   document.getElementById('main').innerHTML=`<div class="page-heading-row"><h1>${title}</h1><button class="period-cycle-btn" onclick="${action}">${statsCycleIcon()}<span>${control}</span><span class="sort-caret">⌄</span></button></div>${statsTab==='web'?webHtml:cakeHtml}`;
   if(statsTab==='web')renderWebsiteInsights();

@@ -2136,6 +2136,42 @@ async function renderWebsiteInsights(){
       <p class="report-note">A visit is one website session, not necessarily one unique person. Analytics contain no customer names, contact details or cake selections.</p>
     </div>`;
 }
+function cakeOrderConversion(orders, year, month, scope) {
+  const cohort = orders.filter(order => {
+    if (!order.createdAt) return false;
+    const date = new Date(order.createdAt);
+    return date.getFullYear() === year && (scope === 'year' || date.getMonth() === month);
+  });
+  const paid = order => Number(order.paid) > 0;
+  const ended = order => ['deleted', 'cancelled', 'done'].includes(order.status) ||
+    !!order.portalTerminatedAt || (!paid(order) && !!order.portalExpires &&
+    new Date(order.portalExpires).getTime() < Date.now());
+  const depositPaid = cohort.filter(paid).length;
+  const unpaidEnded = cohort.filter(order => !paid(order) && ended(order)).length;
+  const quoted = cohort.filter(order => paid(order) || order.quoteSentAt ||
+    order.portalToken || ['quoted','awaiting_payment','confirmed','delivered','done'].includes(order.status)).length;
+  return {total:cohort.length, quoted, depositPaid, unpaidEnded,
+    pending:cohort.length - depositPaid - unpaidEnded};
+}
+function cakeOrderConversionHTML(year, month) {
+  const counts = cakeOrderConversion(ORDERS, year, month, statsScope);
+  const percent = value => counts.total ? Math.round(value / counts.total * 100) + '%' : '—';
+  const outcomes = counts.depositPaid + counts.unpaidEnded;
+  return `<section class="report-card">
+    <div class="report-kicker">Orders received in this period</div>
+    <h2>Order conversion</h2>
+    <div class="report-list">
+      <div class="report-row"><span>1 · Orders received</span><b>${counts.total}</b></div>
+      <div class="report-row"><span>2 · Reached quote stage</span><b>${counts.quoted} · ${percent(counts.quoted)}</b></div>
+      <div class="report-row"><span>3 · Deposit paid</span><b>${counts.depositPaid} · ${percent(counts.depositPaid)}</b></div>
+      <div class="report-row"><span>Ended without a deposit</span><b>${counts.unpaidEnded} · ${percent(counts.unpaidEnded)}</b></div>
+      <div class="report-row"><span>Still pending</span><b>${counts.pending} · ${percent(counts.pending)}</b></div>
+      <div class="report-row"><span>Deposit paid / resolved orders</span><b>${outcomes ? Math.round(counts.depositPaid / outcomes * 100) + '%' : '—'}</b></div>
+    </div>
+    <p class="report-note">Grouped by order received date. Any recorded payment counts as a deposit. Archived, cancelled, completed or expired unpaid orders count as ended without a deposit. Quote stage includes saved customer links. Historical results use the payment and progress currently stored on each order.</p>
+  </section>`;
+}
+
 function renderStats(){
   const year=statsMonth.getFullYear(),month=statsMonth.getMonth();
   const inScope=o=>{if(!o.pdate)return false;const d=new Date(o.pdate+'T00:00:00');if(Number.isNaN(d.getTime()))return false;return statsScope==='year'?d.getFullYear()===year:(d.getFullYear()===year&&d.getMonth()===month);};
@@ -2198,7 +2234,7 @@ function renderStats(){
     <div class="report-list"><div class="report-row"><span><b>Top flavours</b></span><b>Orders</b></div>${compactList(distributions.flavour,active.length)}</div>
     <p class="report-info-note"><span class="ri-icon">${icoInfo}</span>Counts show number of orders</p></section>`;
   const cakeHtml=`<div class="stats-period"><button class="calnav" onclick="statsShift(-1)">‹</button><div class="mo">${label}</div><button class="calnav" onclick="statsShift(1)">›</button></div>
-    <div class="stats-report">${active.length?'':'<p class="report-note" style="margin:-3px 0 2px">There are no active orders with a pick-up date in this period.</p>'}${overviewHtml}${keyNumbersHtml}<div class="report-columns">${operationsHtml}${customerChoicesHtml}</div><p class="report-note">Cake statistics use the pick-up date. Cancelled orders are counted separately and excluded from revenue and customer preferences.</p></div>`;
+    <div class="stats-report">${active.length?'':'<p class="report-note" style="margin:-3px 0 2px">There are no active orders with a pick-up date in this period.</p>'}${cakeOrderConversionHTML(year,month)}${overviewHtml}${keyNumbersHtml}<div class="report-columns">${operationsHtml}${customerChoicesHtml}</div><p class="report-note">Cake statistics use the pick-up date. Cancelled orders are counted separately and excluded from revenue and customer preferences.</p></div>`;
   const title=statsTab==='web'?'Web Stats':'Cake Stats',control=statsTab==='web'?`${analyticsDays} days`:(statsScope==='month'?'Monthly':'Yearly'),action=statsTab==='web'?'cycleAnalyticsDays()':'cycleStatsScope()';
   document.getElementById('main').innerHTML=`<div class="page-heading-row"><h1>${title}</h1><button class="period-cycle-btn" onclick="${action}">${statsCycleIcon()}<span>${control}</span><span class="sort-caret">⌄</span></button></div>${statsTab==='web'?webHtml:cakeHtml}`;
   if(statsTab==='web')renderWebsiteInsights();

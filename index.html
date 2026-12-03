@@ -1540,16 +1540,9 @@
 .conversion-columns>span:not(:first-child){text-align:right}
 
 
-.stats-report .stats-neutral strong,.stats-report .stats-neutral>b{color:#202020!important}
+.stats-report .stats-neutral strong{color:#202020!important}
 .stats-report .stats-positive strong,.stats-report .stats-positive>b{color:#267348!important}
-.stats-report .stats-negative strong,.stats-report .stats-negative>b{color:#992e39!important}
-.stats-report .stats-pending strong,.stats-report .stats-pending>b{color:#94651c!important}
-.stats-report .conversion-row{grid-template-columns:minmax(0,1fr) minmax(0,auto) 44px}
-.stats-report .conversion-row>b{max-width:180px;overflow-wrap:anywhere;line-height:1.4;color:#202020}
-.stats-report .conversion-row>small{font-size:10px;font-weight:400;color:#8a8084;opacity:.72}
-.stats-report .conversion-details summary{gap:12px}
-.stats-report .conversion-details summary>span{flex:0 0 auto}
-.stats-report .conversion-headline strong{font-size:clamp(22px,6vw,30px);overflow-wrap:anywhere}
+.stats-report .stats-negative>b{color:#992e39!important}
 
 </style>
 </head>
@@ -2215,7 +2208,7 @@ function cakeOrderConversionHTML(year, month) {
         ${counts.pending ? `${counts.pending} orders are still pending (${money(counts.pendingValue)}).` : ''}</p>
       <div class="conversion-columns"><span>Outcome</span><span>Orders</span><span>Share</span></div>
       ${row('Deposit paid', counts.depositPaid, percent(counts.depositPaid, counts.total), 'stats-positive')}
-      ${row('Ended unpaid', counts.unpaidEnded, percent(counts.unpaidEnded, counts.total), 'stats-negative')}
+      ${row('Ended without payment', counts.unpaidEnded, percent(counts.unpaidEnded, counts.total), 'stats-negative')}
       ${row('Still pending', counts.pending, percent(counts.pending, counts.total))}
       <div class="conversion-columns"><span>Recorded order value</span><span>Amount</span><span>Share</span></div>
       ${row('Successful orders', money(counts.successfulValue), percent(counts.successfulValue, pipelineValue), 'stats-positive')}
@@ -2224,7 +2217,7 @@ function cakeOrderConversionHTML(year, month) {
       <h3>Where orders drop off</h3>
       <p class="report-note">${quoteLoss}</p>
       ${row('Successfully proceeded', counts.depositPaid, percent(counts.depositPaid, counts.quoteDecisions), 'stats-positive')}
-      ${row('Value of unpaid quotes', money(counts.failedQuotedValue), '', 'stats-negative')}
+      ${row('Unpaid quotes', money(counts.failedQuotedValue), '', 'stats-negative')}
       ${row('Average unpaid order', counts.unpaidEnded ? money(counts.failedValue / counts.unpaidEnded) : '—', '', 'stats-negative')}
       <p class="report-note">Grouped by order received date. Values use saved prices, which may be estimates. Quote-stage evidence includes saved customer links. Historical results reflect the payment and progress currently stored.</p>
     </details>
@@ -2258,60 +2251,42 @@ function renderStats(){
   const grossValue=scoped.reduce((sum,o)=>sum+(o.price||0),0),cancelledValue=scoped.filter(o=>o.status==='cancelled').reduce((sum,o)=>sum+(o.price||0),0);
   const cancelledPct=grossValue?Math.round(cancelledValue/grossValue*100):0;
   const webHtml=`<div id="websiteInsights" class="analytics-loading">Loading website insights…</div>`;
-  const share = (value, total) => total ? Math.round(value / total * 100) + '%' : '—';
-  const statRow = (name, value, percentage = '', tone = '') =>
-    `<div class="conversion-row ${tone}"><span>${escHtml(name)}</span><b>${value}</b><small>${percentage}</small></div>`;
-  const distribution = entries => entries.map(([name, count]) =>
-    statRow(name, count, share(count, active.length))).join('') ||
-    '<p class="report-note">No orders in this period.</p>';
-  const breakdown = (title, body) => `<details class="conversion-details">
-    <summary>${title}<span aria-hidden="true">⌄</span></summary>${body}</details>`;
-  const overviewHtml = `<section class="report-card">
-    <div class="report-kicker">Cake business · ${escHtml(label)}</div>
-    <h2>${statsScope === 'year' ? 'Yearly' : 'Monthly'} overview</h2>
-    <div class="conversion-headline">
-      <div class="stats-neutral"><strong>${active.length}</strong><span>Orders for collection</span></div>
-      <div class="stats-positive"><strong>${money(collected)}</strong><span>Collected</span></div>
-    </div>
-    ${breakdown('Period highlights',
-      statRow('Top flavour', escHtml(topFlavour)) +
-      statRow('Busiest pick-up day', escHtml(topDay)) +
-      statRow('Average order value', money(average)) +
-      statRow('Cancelled orders', cancelled, share(cancelled, scoped.length), 'stats-negative'))}
-  </section>`;
-  const keyNumbersHtml = `<section class="report-card">
-    <h2>Money overview</h2>
-    ${statRow('Collected', money(collected), share(collected, revenue), 'stats-positive')}
-    ${statRow('Outstanding', money(outstanding), share(outstanding, revenue), 'stats-pending')}
-    ${breakdown('Value breakdown',
-      statRow('Order value', money(revenue)) +
-      statRow('Cancelled order value', money(cancelledValue), share(cancelledValue, grossValue), 'stats-negative') +
-      statRow('Average order value', money(average)) +
-      '<p class="report-note">Collected and outstanding percentages use active order value. Cancelled value uses all non-archived orders in this collection period.</p>')}
-  </section>`;
-  const operationsHtml = `<section class="report-card">
-    <h2>Payments &amp; pick-up</h2>
-    ${statRow('Paid in full', paidFull, share(paidFull, active.length), 'stats-positive')}
-    ${statRow('Deposit paid', deposits, share(deposits, active.length), 'stats-positive')}
-    ${breakdown('Payment details',
-      statRow('No payment recorded', active.filter(order => !order.paid).length,
-        share(active.filter(order => !order.paid).length, active.length), 'stats-pending') +
-      '<p class="report-note">Percentages show the share of orders in this collection period.</p>')}
-    ${breakdown('Pick-up days', distribution(distributions.pickup))}
-  </section>`;
-  const customerChoicesHtml = `<section class="report-card">
-    <h2>Customer choices</h2>
-    ${statRow('Top flavour', escHtml(topFlavour))}
-    ${statRow('Top size', escHtml(distributions.size[0]?.[0] || 'No data'))}
-    ${breakdown('All sizes', distribution(distributions.size))}
-    ${breakdown('All flavours', distribution(distributions.flavour))}
-    ${breakdown('All shapes', distribution(distributions.shape))}
-  </section>`;
-  const cakeHtml = `<div class="stats-period"><button class="calnav" onclick="statsShift(-1)">‹</button><div class="mo">${label}</div><button class="calnav" onclick="statsShift(1)">›</button></div>
-    <div class="stats-report cake-stats-report">${overviewHtml}${cakeOrderConversionHTML(year,month)}${keyNumbersHtml}
-      <div class="report-columns">${operationsHtml}${customerChoicesHtml}</div>
-      <p class="report-note">Order conversion uses the date the order was received. Other sections use collection dates and exclude archived orders. Cancelled orders are excluded from active order values.</p>
-    </div>`;
+  // small inline icons for the overview highlights + key number cards below (kept simple to match the rest of the dashboard's icon style)
+  const icoTrend='<svg viewBox="0 0 24 24"><path d="M4 15 10 9l4 4 6-7M15 6h5v5"/></svg>';
+  const icoCake='<svg viewBox="0 0 24 24"><path d="M4 21h16M5 21v-6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v6M9 12V9a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3M12 8V4.5"/><circle cx="12" cy="3" r="1.1"/></svg>';
+  const icoCalendar='<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.2"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>';
+  const icoCheck='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.6 2.6L16 9.4"/></svg>';
+  const icoBag='<svg viewBox="0 0 24 24"><path d="M7 8h10l1 12.5H6L7 8Z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>';
+  const icoCoin='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.3v9.4M9.6 9.6c0-1 1-1.9 2.4-1.9s2.4.8 2.4 1.7c0 2.4-4.8 1.4-4.8 3.9 0 1 1 1.8 2.4 1.8s2.4-.8 2.4-1.8"/></svg>';
+  const icoWallet='<svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="13" rx="2.2"/><path d="M3 10.5h18M15.5 14.2h2.5"/></svg>';
+  const icoX='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9.2 9.2 5.6 5.6m0-5.6-5.6 5.6"/></svg>';
+  const icoInfo='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.2M12 7.8v.1"/></svg>';
+  const overviewHtml=`<section class="report-card"><div class="report-kicker">Cake business</div><h2>Monthly overview</h2><p>Here's a summary of your cake business performance for ${label}.</p>
+    <div class="overview-highlights">
+      <div class="overview-highlight"><span class="oh-icon">${icoTrend}</span><div class="oh-body"><strong>${active.length} order${active.length===1?'':'s'} this ${statsScope==='year'?'year':'month'}</strong><span>${cancelled?`${cancelled} cancelled`:'No cancellations'}</span></div></div>
+      <div class="overview-highlight"><span class="oh-icon">${icoCake}</span><div class="oh-body"><strong>${escHtml(topFlavour)}</strong><span>is the top flavour</span></div></div>
+      <div class="overview-highlight"><span class="oh-icon">${icoCalendar}</span><div class="oh-body"><strong>${escHtml(topDay)}</strong><span>is the busiest pick-up day</span></div></div>
+      <div class="overview-highlight"><span class="oh-icon">${icoCheck}</span><div class="oh-body"><strong>${cancelled?`${cancelled} cancelled`:'No cancellations'}</strong><span>${cancelled?`${cancelledPct}% of order value`:'Great job!'}</span></div></div>
+    </div></section>`;
+  const keyNumbersHtml=`<section class="report-card"><div class="report-kicker">Key numbers</div><div class="key-numbers">
+      <div class="key-number"><span class="kn-icon">${icoBag}</span><b>${money(revenue)}</b><small>Total</small><label>Order value</label></div>
+      <div class="key-number"><span class="kn-icon">${icoCoin}</span><b>${money(collected)}</b><small class="pos">${collectedPct}% of order value</small><label>Collected</label></div>
+      <div class="key-number"><span class="kn-icon">${icoWallet}</span><b>${money(outstanding)}</b><small class="warn">${outstandingPct}% of order value</small><label>Outstanding</label></div>
+      <div class="key-number"><span class="kn-icon">${icoX}</span><b>${cancelled}</b><small>${cancelledPct}% of order value</small><label>Cancelled</label></div>
+    </div></section>`;
+  const operationsHtml=`<section class="report-card"><div class="report-kicker">Operations</div><h2>Payments &amp; pick-up</h2>
+    <div class="report-list"><div class="report-row"><span><b>Payment status</b></span><b>Orders</b></div>
+      <div class="report-row"><span>Paid in full</span><b>${paidFull} order${paidFull===1?'':'s'} · ${paidFullPct}%</b></div>
+      <div class="report-row"><span>Deposit paid</span><b>${deposits} order${deposits===1?'':'s'} · ${depositsPct}%</b></div>
+      <div class="report-row"><span>Outstanding</span><b>${money(outstanding)}</b></div></div>
+    <div class="report-list"><div class="report-row"><span><b>Popular shapes</b></span><b>Orders</b></div>${compactList(distributions.shape,active.length)}</div>
+    <div class="report-list"><div class="report-row"><span><b>Pick-up days</b></span><b>Orders</b></div>${compactList(distributions.pickup,active.length)}</div></section>`;
+  const customerChoicesHtml=`<section class="report-card"><div class="report-kicker">What people order</div><h2>Customer choices</h2>
+    <div class="report-list"><div class="report-row"><span><b>Top sizes</b></span><b>Orders</b></div>${compactList(distributions.size,active.length)}</div>
+    <div class="report-list"><div class="report-row"><span><b>Top flavours</b></span><b>Orders</b></div>${compactList(distributions.flavour,active.length)}</div>
+    <p class="report-info-note"><span class="ri-icon">${icoInfo}</span>Counts show number of orders</p></section>`;
+  const cakeHtml=`<div class="stats-period"><button class="calnav" onclick="statsShift(-1)">‹</button><div class="mo">${label}</div><button class="calnav" onclick="statsShift(1)">›</button></div>
+    <div class="stats-report">${active.length?'':'<p class="report-note" style="margin:-3px 0 2px">There are no active orders with a pick-up date in this period.</p>'}${overviewHtml}${cakeOrderConversionHTML(year,month)}${keyNumbersHtml}<div class="report-columns">${operationsHtml}${customerChoicesHtml}</div><p class="report-note">Cake statistics use the pick-up date. Cancelled orders are counted separately and excluded from revenue and customer preferences.</p></div>`;
   const title=statsTab==='web'?'Web Stats':'Cake Stats',control=statsTab==='web'?`${analyticsDays} days`:(statsScope==='month'?'Monthly':'Yearly'),action=statsTab==='web'?'cycleAnalyticsDays()':'cycleStatsScope()';
   document.getElementById('main').innerHTML=`<div class="page-heading-row"><h1>${title}</h1><button class="period-cycle-btn" onclick="${action}">${statsCycleIcon()}<span>${control}</span><span class="sort-caret">⌄</span></button></div>${statsTab==='web'?webHtml:cakeHtml}`;
   if(statsTab==='web')renderWebsiteInsights();
